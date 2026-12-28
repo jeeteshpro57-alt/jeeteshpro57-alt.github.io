@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Number Daud 2048</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#10062e">
+<meta name="claude:search" content="2048 Run is a three-lane runner in Hinglish. You steer a numbered ball, hit matching numbers to double it and avoid other numbers that halve it, growing as high as you can in an endless run. Swipe, tap or use arrow keys.">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#141a3c;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="2048 Run game. Left ya right tap karo."></canvas>
+<button id="m" aria-label="Music on ya off" style="position:fixed;right:10px;top:calc(env(safe-area-inset-top,0px) + 10px);font-size:22px;background:#0008;color:#fff;border:0;border-radius:50%;width:44px;height:44px">🔊</button>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d');
+let W,H,lane,px,n,rows,dist,state='start',best=2,last=0,flash=0;
+try{best=+localStorage.getItem('run2048Best')||2}catch(e){}
+function size(){W=innerWidth;H=innerHeight;const d=devicePixelRatio;c.width=W*d;c.height=H*d;x.setTransform(d,0,0,d,0,0)}
+const col=v=>`hsl(${(Math.log2(v)*47+300)%360},80%,58%)`;
+function reset(){lane=1;px=0;n=2;rows=[];dist=0}
+function spawn(){
+ const good=Math.floor(Math.random()*3);
+ rows.push({z:1,v:[0,1,2].map(i=>i==good?n:Math.random()<.3?0:2**Math.max(1,Math.log2(n)+1-Math.floor(Math.random()*6)))});
+}
+function go(d){
+ if(state!='play'){if(state!='start'&&performance.now()-flash<700)return;reset();state='play';return}
+ lane=Math.max(0,Math.min(2,Math.round(lane)+d));
+}
+// z: 1 = door, 0 = player ke paas
+function proj(l,z){const s=1/(1+z*3);return{s,x:W/2+l*Math.min(W,600)*.29*s,y:H*.2+H*.6*s}}
+const U=['','K','M','B','T','Qa','Qi','Sx','Sp','Oc','No','Dc'];
+// 1024 = 1K, taaki 2 ki powers saaf dikhen; Dc ke baad aa, ab, ac...
+function fmt(v){if(v<16384)return String(v);let i=0;while(v>=1024){v/=1024;i++}const k=i-U.length;return v+(k<0?U[i]:String.fromCharCode(97+Math.floor(k/26)%26,97+k%26))}
+function ball(p,v,s,roll){
+ const r=Math.min(W,600)*.11*s;x.fillStyle=col(v);x.beginPath();x.arc(p.x,p.y-r,r,0,7);x.fill();
+ const txt=fmt(v);x.fillStyle='#fff';x.font=`800 ${r*(txt.length>4?.55:txt.length>3?.65:.85)}px system-ui`;
+ if(!roll){x.fillText(txt,p.x,p.y-r);return}
+ // aage ko roll: surface neeche se upar jaati hai, kinaron pe chapti dikhti hai
+ x.save();x.beginPath();x.arc(p.x,p.y-r,r,0,7);x.clip();
+ const spin=dist*6;
+ for(let i=0;i<4;i++){
+  const a=spin+i*Math.PI/2,depth=Math.cos(a);if(depth<=0)continue;
+  x.save();x.translate(p.x,p.y-r-Math.sin(a)*r*.85);x.scale(1,depth);
+  if(i%2){x.fillStyle='#ffffff66';x.fillRect(-r,-r*.1,r*2,r*.2)}else{x.fillStyle='#fff';x.fillText(txt,0,0)}
+  x.restore();
+ }
+ x.restore();
+}
+function backdrop(){
+ const hz=H*.32,g=x.createLinearGradient(0,0,0,H);
+ g.addColorStop(0,'#10062e');g.addColorStop(.22,'#6a1b7a');g.addColorStop(.32,'#ff5e7e');g.addColorStop(.33,'#1b0b33');g.addColorStop(1,'#05020f');
+ x.fillStyle=g;x.fillRect(0,0,W,H);
+ x.fillStyle='#fff9';for(let i=0;i<50;i++)x.fillRect(i*137%W,i*71%(H*.18),2,2);
+ const r=Math.min(W*.22,H*.11);
+ x.fillStyle='#ffc24b';x.beginPath();x.arc(W/2,hz,r,Math.PI,0);x.fill();
+ x.fillStyle='#ff5e7e';for(let i=1;i<5;i++)x.fillRect(W/2-r,hz-r*.55+i*r*.13,r*2,i);
+ for(let i=0,l=0;l<W;i++){const w=28+i*17%30,h=20+i*53%70;x.fillStyle='#1b0b33';x.fillRect(l,hz-h,w,h+2);x.fillStyle=i%2?'#27e1ff':'#ffe14d';for(let q=8;q<h-6;q+=14)x.fillRect(l+6+q%3*5,hz-h+q,4,5);l+=w+3}
+}
+function end(s){state=s;flash=performance.now()}
+function loop(t){
+ const dt=Math.min((t-last)/1000,.04);last=t;
+ backdrop();
+ const a=proj(-1.6,1),b=proj(1.6,1),d=proj(1.6,-.12),e=proj(-1.6,-.12);
+ x.fillStyle='#2b3570';x.beginPath();x.moveTo(a.x,a.y);x.lineTo(b.x,b.y);x.lineTo(d.x,d.y);x.lineTo(e.x,e.y);x.fill();
+ if(state=='play')dist+=dt;
+ x.strokeStyle='#ffffff44';x.lineWidth=2;
+ for(let i=0;i<8;i++){const z=((i/8-dist*.6)%1+1)%1,l=proj(-1.5,z),r=proj(1.5,z);x.beginPath();x.moveTo(l.x,l.y);x.lineTo(r.x,r.y);x.stroke()}
+ x.textAlign='center';x.textBaseline='middle';
+ if(state=='play'){
+  const speed=Math.min(.6,.28+dist*.004);
+  if(!rows.length||rows[rows.length-1].z<.45)spawn();
+  for(const q of rows){
+   q.z-=speed*dt;
+   if(!q.done&&q.z<=0){q.done=true;const v=q.v[Math.round(px)+1];
+    if(v==n)n*=2;else if(v){if(n==2)end('over');else n/=2}
+    if(n>best){best=n;try{localStorage.setItem('run2048Best',best)}catch(err){}}
+    // aage ki rows mein naye number ke liye ek lane pakki karo
+    for(const f of rows)if(!f.done&&!f.v.includes(n))f.v[Math.floor(Math.random()*3)]=n;
+   }
+  }
+  rows=rows.filter(q=>q.z>-.12);
+ }
+ px+=(lane-1-px)*(1-Math.exp(-dt*(sx==null?10:22)));
+ for(let i=rows.length-1;i>=0;i--){const q=rows[i];if(!q.done)q.v.forEach((v,l)=>v&&ball(proj(l-1,q.z),v,proj(l-1,q.z).s))}
+ ball(proj(px,0),n,1.15,true);
+ x.fillStyle='#fff';x.font='800 20px system-ui';x.fillText('Best: '+fmt(best),W/2,30);
+ if(state!='play'){
+  x.fillStyle='#000a';x.fillRect(0,0,W,H);x.fillStyle='#fff';x.font='800 38px system-ui';
+  x.fillText(state=='start'?'2048 Run':'Khel khatam',W/2,H*.35);
+  x.font='700 17px system-ui';x.fillText('Same number pakdo = double',W/2,H*.45);x.fillText('Alag number = aadha',W/2,H*.5);x.fillText('Shuru karne ko tap karo',W/2,H*.6);
+ }
+ requestAnimationFrame(loop);
+}
+addEventListener('resize',size);
+let sx=null,slid=false;
+c.addEventListener('pointerdown',e=>{sx=e.clientX;slid=false;if(state!='play')go(0),sx=null});
+c.addEventListener('pointermove',e=>{if(sx==null||state!='play')return;const d=e.clientX-sx;if(!slid&&Math.abs(d)<6)return;slid=true;lane=Math.max(0,Math.min(2,lane+d/(Math.min(W,600)*.24)));sx=e.clientX});
+c.addEventListener('pointerup',e=>{if(sx!=null){if(slid)lane=Math.round(lane);else go(e.clientX<W/2?-1:1)}sx=null});
+c.addEventListener('pointercancel',()=>sx=null);
+addEventListener('keydown',e=>{if(e.key=='ArrowLeft')go(-1);if(e.key=='ArrowRight')go(1);if(e.key==' ')go(0)});
+// apna original phonk loop, Web Audio se
+let ac,out,noise,step=0,when=0,muted=false;
+function tone(type,f,f2,t,len,vol){const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f2,t+len);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g).connect(out);o.start(t);o.stop(t+len)}
+function hat(t,vol,len){const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noise;f.type='highpass';f.frequency.value=6000;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);s.connect(f).connect(g).connect(out);s.start(t);s.stop(t+len)}
+function music(){
+ if(ac){ac.resume();return}
+ const A=window.AudioContext||window.webkitAudioContext;if(!A)return;
+ ac=new A();out=ac.createDynamicsCompressor();const master=ac.createGain();master.gain.value=muted?0:.8;out.connect(master).connect(ac.destination);ac.master=master;
+ noise=ac.createBuffer(1,ac.sampleRate*.3,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+ const bell=[587,0,587,698,0,587,0,523,587,0,880,0,784,698,0,523];
+ when=ac.currentTime+.05;
+ setInterval(()=>{
+  if(when<ac.currentTime)when=ac.currentTime+.05;
+  while(when<ac.currentTime+.2){
+   const i=step%16;
+   if([0,3,6,8,11,14].includes(i)){tone('sine',150,45,when,.22,.9);tone('square',73,55,when,.14,.15)}
+   if(i==4||i==12)hat(when,.5,.15);
+   if(i%2==0)hat(when,.15,.04);
+   const f=bell[i];if(f){tone('square',f,f*.99,when,.13,.12);tone('square',f*1.48,f*1.47,when,.09,.07)}
+   step++;when+=60/130/4;
+  }
+ },50);
+}
+addEventListener('pointerdown',music);addEventListener('keydown',music);
+document.getElementById('m').addEventListener('click',e=>{muted=!muted;e.target.textContent=muted?'🔇':'🔊';if(ac)ac.master.gain.value=muted?0:.8;e.target.blur()});
+size();reset();requestAnimationFrame(loop);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+document.addEventListener('visibilitychange',()=>{if(ac)document.hidden?ac.suspend():ac.resume()});
+</script>
+</body>
+</html>
